@@ -156,8 +156,9 @@ dialog .chip{display:block;margin:0;font-size:14.5px;color:var(--ink)}
 .foot{position:absolute;left:0;right:0;bottom:0;padding:24px 14px calc(14px + env(safe-area-inset-bottom));background:linear-gradient(transparent,rgba(0,0,0,.85))}
 .foot p{margin:0 0 8px;text-align:center}.foot .err{color:#ffc2bb}
 .manual{display:flex;gap:8px}.manual input{color:#fff;background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.4)}
-.pfoot{position:sticky;bottom:0;margin:12px -20px -20px;padding:12px 20px;background:var(--card);border-top:1px solid var(--line);display:flex;gap:10px;z-index:2}
-.pfoot button{flex:1}
+.pfoot{position:sticky;bottom:0;margin:12px -20px -20px;padding:12px 20px;background:var(--card);border-top:1px solid var(--line);display:flex;flex-direction:column;gap:8px;z-index:2}
+.pf1{display:flex;gap:8px}.pf1 button{flex:1;padding:9px 6px}
+.pfoot>.pri{width:100%}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -314,7 +315,7 @@ function applyBuy(r){
 }
 function settings(){
   const d=$('#dlg'),f=$('#dform');d.classList.remove('wide');f.onclick=f.oninput=null;
-  f.innerHTML=`<h2>Settings</h2><p class="meta" style="margin:-6px 0 10px">App version 26 (if this number is older, the update has not reached your phone yet)</p>
+  f.innerHTML=`<h2>Settings</h2><p class="meta" style="margin:-6px 0 10px">App version 27 (if this number is older, the update has not reached your phone yet)</p>
     <label>API URL (Apps Script web app)<input id="sUrl" type="url" value="${esc(ls('hm_url'))}"></label>
     <label>API key<input id="sKey" value="${esc(ls('hm_key'))}"></label>
     <div class="acts"><button type="button" class="ghost" id="dCancel">Close</button><button class="pri">Save</button></div>
@@ -380,7 +381,7 @@ function viewShop(){
   const allBtn=selMode&&cur.length>1?`<button class="ghost" data-act="selAll">${selected.size===cur.length?'Clear all':'Select all'}</button>`:'';
   const selBtn=`<button class="ghost" data-act="selMode">${selMode?'Cancel':'Select'}</button>`;
   const heads=selMode?'<div class="colhead"><span>Item</span><span>Select</span></div>':'';
-  const seg=`<div class="seg2">${tab('need','To buy',0)}${tab('pend','Pending',pend.length,true)}${tab('done','Bought',done.length)}${tab('hist','History',0)}</div>`;
+  const seg=`<div class="seg2">${tab('need','Add to list',0)}${tab('pend','Pending',pend.length,true)}${tab('done','Bought',done.length)}${tab('hist','History',0)}</div>`;
   if(shopView==='hist'){$('#sub').textContent='Purchase history';return seg+historyHtml()}
   let body='';
   if(shopView==='pend'){
@@ -389,13 +390,13 @@ function viewShop(){
   }else if(shopView==='done'){
     body=done.length?`<div class="head"><h2>Bought and skipped</h2><span>${allBtn} ${selBtn}${selMode?'':' <button class="ghost" data-act="clear">Clear bought</button>'}</span></div>${heads}${done.map(doneRow).join('')}`:'<p class="empty">Nothing bought yet.</p>';
   }else{
-    body=need.length?'<div class="head"><h2>Shopping list</h2></div><div class="colhead"><span>Item</span><span>Bought</span></div>'+need.map(needRow).join(''):'<p class="empty">Nothing on the list. Tap To buy above to add items.</p>';
+    body=need.length?'<div class="head"><h2>Shopping list</h2></div><div class="colhead"><span>Item</span><span>Bought</span></div>'+need.map(needRow).join(''):'<p class="empty">Nothing on the list. Tap Add to list above to add items.</p>';
   }
   const pendIds=new Set(pend.map(x=>x.id));
   let bar='';
   if(shopView==='need'&&checked.size)bar=`<div id="bar"><span>${checked.size} marked</span><button class="ghost" data-act="chkClear">Clear</button><button class="ghost warn" data-act="chkDel">Delete</button><button class="pri" data-act="chkBought">Bought</button></div>`;
   else if(selMode&&selected.size)bar=`<div id="bar"><span>${selected.size} selected</span><button class="ghost" data-act="selClear">Clear</button><button class="ghost warn" data-act="delSel">Delete</button>`
-    +([...selected].some(id=>pendIds.has(id))?'<button class="pri" data-act="reopenSel">Back to To buy</button>':'')+'</div>';
+    +([...selected].some(id=>pendIds.has(id))?'<button class="pri" data-act="reopenSel">Back to list</button>':'')+'</div>';
   return seg+body+bar;
 }
 function monthBox(){return `<input class="month" type="month" id="monthIn" value="${month}">`}
@@ -834,7 +835,7 @@ function pickItems(){
       <div style="display:flex;gap:8px;margin:10px 0 8px"><input id="ep" type="number" step="0.01" min="0" placeholder="Price ₹" aria-label="Price"><input id="em" type="number" step="0.01" min="0" placeholder="MRP ₹" aria-label="MRP"></div>
       <div style="display:flex;gap:8px"><input id="eb" inputmode="numeric" placeholder="Barcode" aria-label="Barcode"><input id="ei" maxlength="8" placeholder="Picture" aria-label="Picture: type or paste one emoji" style="width:92px;flex:none;text-align:center;font-size:20px"></div>
       <div class="acts"><button type="button" class="ghost" id="eCancel">Cancel</button><button type="button" class="pri" id="eSave">Save changes</button></div></div>
-    <div class="pfoot"><button type="button" class="ghost" id="pNew">Add new item</button><button class="pri" id="pGo">Add to list</button></div>`;
+    <div class="pfoot"><div class="pf1"><button type="button" class="ghost" id="pNew">Add new item</button><button type="button" class="ghost warn" id="pClear">Clear all</button><button type="button" class="ghost" id="pClose">Close</button></div><button class="pri" id="pGo">Add to list</button></div>`;
   const rowHtml=(it,i)=>{
     const k=key(it),q=qtyOf(it),b=bought.has(k);
     const sub=(wide?esc(it.category)+' · ':'')+esc(it.qty+' '+it.unit)+' each'+(it.price?' · Last ₹'+it.price:'')+(it.mrp?' · MRP ₹'+esc(it.mrp):'');
@@ -922,6 +923,13 @@ function pickItems(){
   $('#pNew').onclick=()=>{const box=$('#newBox'),open=box.style.display==='block';
     if(open)closeNew();else{box.style.display='block';$('#pn').focus();box.scrollIntoView({block:'nearest'})}};
   $('#pCancelNew').onclick=closeNew;
+  $('#pClose').onclick=()=>d.close(); // anything you picked is already saved
+  $('#pClear').onclick=()=>{
+    const keys=[...qty.entries()].filter(([k,v])=>v>0&&!bought.has(k)).map(([k])=>k);
+    if(!keys.length){toast('Nothing is selected');return}
+    if(!confirm(`Clear all ${keys.length} selected item${keys.length>1?'s':''}? They will be removed from your shopping list.`))return;
+    keys.forEach(k=>{qty.set(k,0);touched.add(k)});
+    schedule();draw();toast('Selections cleared')};
   $('#pAdd').onclick=()=>{const n=$('#pn').value.trim();if(!n){toast('Enter the item name');return}
     const ps=parseSize($('#pa').value,f.querySelector('input[name=pu]:checked').value),c=$('#pnc').value;
     const it={name:n,category:c,qty:ps.qty,unit:ps.unit,price:$('#pp').value===''?'':Number($('#pp').value),mrp:$('#pm').value===''?'':Number($('#pm').value),barcode:$('#pb').value.trim()},k=key(it);
@@ -1035,7 +1043,7 @@ function reopenSel(){
   const ids=[...selected];if(!ids.length)return;
   run(async()=>{const rows=await api('reopen',{ids});
     rows.forEach(r=>{const i=S.shopping.findIndex(x=>x.id===r.id);if(i>=0)S.shopping[i]=r});
-    selected.clear();persist();render();toast('Moved back to To buy')});
+    selected.clear();persist();render();toast('Moved back to your shopping list')});
 }
 function deleteExp(){
   const keys=[...selX];if(!keys.length)return;
