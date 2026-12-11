@@ -156,6 +156,7 @@ dialog .chip{display:block;margin:0;font-size:14.5px;color:var(--ink)}
 .foot{position:absolute;left:0;right:0;bottom:0;padding:24px 14px calc(14px + env(safe-area-inset-bottom));background:linear-gradient(transparent,rgba(0,0,0,.85))}
 .foot p{margin:0 0 8px;text-align:center}.foot .err{color:#ffc2bb}
 .manual{display:flex;gap:8px}.manual input{color:#fff;background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.4)}
+.pk.listed{background:var(--soft)}
 .pfoot{position:sticky;bottom:0;margin:12px -20px -20px;padding:12px 20px;background:var(--card);border-top:1px solid var(--line);display:flex;flex-direction:column;gap:8px;z-index:2}
 .pf1{display:flex;gap:8px}.pf1 button{flex:1;padding:9px 6px}
 .pfoot>.pri{width:100%}
@@ -315,7 +316,7 @@ function applyBuy(r){
 }
 function settings(){
   const d=$('#dlg'),f=$('#dform');d.classList.remove('wide');f.onclick=f.oninput=null;
-  f.innerHTML=`<h2>Settings</h2><p class="meta" style="margin:-6px 0 10px">App version 27 (if this number is older, the update has not reached your phone yet)</p>
+  f.innerHTML=`<h2>Settings</h2><p class="meta" style="margin:-6px 0 10px">App version 28 (if this number is older, the update has not reached your phone yet)</p>
     <label>API URL (Apps Script web app)<input id="sUrl" type="url" value="${esc(ls('hm_url'))}"></label>
     <label>API key<input id="sKey" value="${esc(ls('hm_key'))}"></label>
     <div class="acts"><button type="button" class="ghost" id="dCancel">Close</button><button class="pri">Save</button></div>
@@ -325,6 +326,14 @@ function settings(){
       <button type="button" class="ghost" data-rem="on">Turn on daily reminders</button>
       <button type="button" class="ghost" data-rem="test">Send a test email now</button>
       <button type="button" class="ghost" data-rem="off">Turn off reminders</button></div>
+    <h3 style="margin:20px 0 4px;font-size:16px">Backup and export</h3>
+    <p class="meta" style="margin:0 0 8px">A backup is a zip of every tab as CSV files, emailed to you. Downloads open in Excel.</p>
+    <div class="acts2" style="flex-direction:column;align-items:stretch">
+      <button type="button" class="ghost" data-bk="now">Email me a backup now</button>
+      <button type="button" class="ghost" data-bk="on">Turn on weekly backup email</button>
+      <button type="button" class="ghost" data-bk="off">Turn off weekly backup</button>
+      <button type="button" class="ghost" data-dl="expenses">Download expenses</button>
+      <button type="button" class="ghost" data-dl="purchases">Download purchase history</button></div>
     <h3 style="margin:20px 0 4px;font-size:16px">Saved data</h3>
     <p class="meta" style="margin:0 0 8px">These clear data stored in your Google Sheet. Clearing cannot be undone.</p>
     <div class="acts2" style="flex-direction:column;align-items:stretch">
@@ -337,11 +346,28 @@ function settings(){
     run(async()=>{await api('ping');toast('Connected');await load()})};
   f.onclick=e=>{
     const b=e.target.closest('[data-clear]');if(b){clearData(b.dataset.clear);return}
+    const bk=e.target.closest('[data-bk]');
+    if(bk){run(async()=>{
+      if(bk.dataset.bk==='now'){await api('backupNow');toast('Backup emailed to you',4000)}
+      else{await api('backups',{on:bk.dataset.bk==='on'});toast(bk.dataset.bk==='on'?'Weekly backup is on (Sundays, 9 AM)':'Weekly backup is off')}});return}
+    const dl=e.target.closest('[data-dl]');if(dl){run(()=>exportData(dl.dataset.dl));return}
     const r=e.target.closest('[data-rem]');
     if(r)run(async()=>{
       if(r.dataset.rem==='test'){await api('testReminder');toast('Test email sent. Check your inbox.',4000)}
       else{await api('reminders',{on:r.dataset.rem==='on'});toast(r.dataset.rem==='on'?'Daily reminders are on':'Reminders are off')}})};
   $('#dCancel').onclick=()=>d.close();d.showModal();
+}
+function downloadCsv(name,cols,rows){
+  const q=v=>{v=String(v==null?'':v);return /[",\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+  const text='\uFEFF'+[cols.map(c=>q(c[1])).join(',')].concat(rows.map(r=>cols.map(c=>q(r[c[0]])).join(','))).join('\r\n');
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/csv;charset=utf-8'}));
+  a.download=name+'-'+S.today+'.csv';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);
+}
+async function exportData(what){
+  if(what==='expenses')downloadCsv('expenses',[['date','Date'],['category','Category'],['amount','Amount'],['mode','Paid by'],['note','Note']],S.expenses.slice().sort((a,b)=>a.date<b.date?1:-1));
+  else{const rows=await api('purchases');
+    downloadCsv('purchase-history',[['date','Date'],['time','Time'],['item','Item'],['category','Category'],['packs','Packs'],['qty','Pack size'],['unit','Unit'],['price','Price'],['store','Store']],rows.slice().sort((a,b)=>(a.date+(a.time||'')<b.date+(b.time||'')?1:-1)))}
+  toast('Downloaded');
 }
 function clearData(what){
   const msg={prices:'Clear the whole price history?',purchases:'Clear the whole purchase history? Your expenses and bills are kept.',catalog:'Clear all saved items? The picker will go back to the built-in list plus what you add from now on.',all:'Delete ALL your data: shopping list, expenses, bills, saved items and price history?'}[what];
@@ -394,7 +420,7 @@ function viewShop(){
   }
   const pendIds=new Set(pend.map(x=>x.id));
   let bar='';
-  if(shopView==='need'&&checked.size)bar=`<div id="bar"><span>${checked.size} marked</span><button class="ghost" data-act="chkClear">Clear</button><button class="ghost warn" data-act="chkDel">Delete</button><button class="pri" data-act="chkBought">Bought</button></div>`;
+  if(shopView==='need'&&checked.size)bar=`<div id="bar"><span>${checked.size} marked</span><button class="ghost" data-act="chkClear">Clear</button><button class="ghost warn" data-act="chkDel">Remove from list</button><button class="pri" data-act="chkBought">Bought</button></div>`;
   else if(selMode&&selected.size)bar=`<div id="bar"><span>${selected.size} selected</span><button class="ghost" data-act="selClear">Clear</button><button class="ghost warn" data-act="delSel">Delete</button>`
     +([...selected].some(id=>pendIds.has(id))?'<button class="pri" data-act="reopenSel">Back to list</button>':'')+'</div>';
   return seg+body+bar;
@@ -791,18 +817,32 @@ const STARTER={
  'Stationery':'Notebook|1|pcs,Pen|1|pack,Pencil|1|pack,Eraser|1|pcs,Sharpener|1|pcs,Marker|1|pack,Glue|1|pcs,Sticky notes|1|pack,A4 paper|1|pack,File folders|1|pack,Tape|1|pcs,Scissors|1|pcs,Geometry box|1|pcs,Colour pencils|1|pack,Highlighter|1|pack,Stapler pins|1|pack',
  'Pet care':'Dog food|1|kg,Cat food|1|kg,Pet treats|1|pack,Cat litter|5|kg,Pet shampoo|200|ml,Fish food|1|pack,Pet bowl|1|pcs'
 };
-const ALLCAT='All categories';
+const ALLCAT='All categories',SUGG='Buy again';
+// Items bought at least twice whose usual gap between purchases is nearly up.
+function buyAgain(purchases){
+  const by={};(purchases||[]).forEach(p=>{const k=String(p.item).toLowerCase();(by[k]=by[k]||[]).push(p)});
+  const day=d=>new Date(d+'T00:00:00').getTime(),today=day(S.today),out=[];
+  Object.values(by).forEach(ps=>{
+    const days=[...new Set(ps.map(p=>p.date))].sort();if(days.length<2)return;
+    const gaps=days.slice(1).map((d,i)=>(day(d)-day(days[i]))/86400000),avg=gaps.reduce((a,b)=>a+b,0)/gaps.length;if(avg<1)return;
+    const since=Math.round((today-day(days[days.length-1]))/86400000);if(since<avg*0.8)return;
+    const last=ps.slice().sort((a,b)=>(a.date+(a.time||'')<b.date+(b.time||'')?1:-1))[0],packs=Number(last.packs)||1;
+    out.push({ratio:since/avg,name:last.item,category:last.category||'Groceries',qty:Number(last.qty)||1,unit:last.unit||'pcs',price:Math.round((Number(last.price)||0)/packs*100)/100||'',
+      hint:`Usually every ~${Math.round(avg)} days · last bought ${since} day${since===1?'':'s'} ago`});
+  });
+  return out.sort((a,b)=>b.ratio-a.ratio);
+}
 let commitChain=Promise.resolve();
 function pickItems(){
   const d=$('#dlg'),f=$('#dform');d.classList.add('wide');
-  let cat=ls('hm_pickcat');if(cat!==ALLCAT&&!CATS.includes(cat))cat=ALLCAT;
-  let cur=[],manage=false,wide=false,timer=null,sortTimer=null;
-  const sel=new Map(),qty=new Map(),touched=new Set(),info=new Map(),bought=new Set();
+  let cat=ls('hm_pickcat');if(cat!==ALLCAT&&cat!==SUGG&&!CATS.includes(cat))cat=ALLCAT;
+  let cur=[],manage=false,wide=false,sortTimer=null,sugg=[];
+  const sel=new Map(),qty=new Map(),info=new Map(),listed=new Map();
   const key=it=>(it.category||'Groceries')+'|'+it.name.toLowerCase();
   const rkey=x=>(x.category||'Groceries')+'|'+x.item.toLowerCase();
   const qtyOf=it=>qty.get(key(it))||0;
   S.shopping.filter(x=>x.status==='needed'||isPending(x)).forEach(x=>{const k=rkey(x);
-    if(!qty.has(k)){qty.set(k,Number(x.packs)||1);if(x.status!=='needed')bought.add(k)}});
+    if(!listed.has(k))listed.set(k,{packs:Number(x.packs)||1,pending:x.status!=='needed'})});
   const allItems=()=>{const m=new Map();
     Object.keys(STARTER).forEach(c=>STARTER[c].split(',').forEach(x=>{const [n,q,u]=x.split('|');m.set(c+'|'+n.toLowerCase(),{name:n,category:c,qty:Number(q),unit:u,price:''})}));
     (S.catalog||[]).forEach(x=>{const c=CATS.includes(x.category)?x.category:'Groceries',k=c+'|'+x.name.toLowerCase(),o=m.get(k)||{};
@@ -811,15 +851,15 @@ function pickItems(){
     S.shopping.filter(x=>x.status==='needed'||isPending(x)).forEach(x=>{const k=rkey(x);
       if(!m.has(k))m.set(k,{name:x.item,category:x.category||'Groceries',qty:Number(x.qty)||1,unit:x.unit||'pcs',price:x.estPrice||'',mrp:x.mrp||'',barcode:x.barcode||''})});
     return [...m.values()]};
-  f.innerHTML=`<h2>Add items</h2><p class="meta" style="margin:-6px 0 8px">Tap + on an item to add it. Green items form your shopping list.</p>
-    <label>Category<select id="pc">${[ALLCAT,...CATS].map(c=>`<option${c===cat?' selected':''}>${esc(c)}</option>`).join('')}</select></label>
+  f.innerHTML=`<h2>Add items</h2><p class="meta" style="margin:-6px 0 8px">Tap + on the items you want, then press Add to list. Items already on your list are shown in grey.</p>
+    <label>Category<select id="pc">${[ALLCAT,SUGG,...CATS].map(c=>`<option value="${esc(c)}"${c===cat?' selected':''}>${esc(c===SUGG?'Buy again (suggestions)':c)}</option>`).join('')}</select></label>
     <input id="pq" placeholder="Search item or category (searches all categories)" style="margin-bottom:6px">
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px"><button type="button" class="ghost" id="pMan">Edit Items</button>
       <span id="manBar" style="display:none;gap:8px;flex-wrap:wrap"><button type="button" class="ghost" id="pAll">Tick all shown</button><button type="button" class="ghost warn" id="pHide">Remove ticked from suggestions</button></span></div>
     <div id="pl"></div>
     <div class="fld" id="newBox" style="display:none;margin-top:8px;border:1px solid var(--line);border-radius:12px;padding:12px"><span class="fl">New item</span>
       <input id="pn" placeholder="Item name" aria-label="Item name" style="margin-bottom:8px">
-      <select id="pnc" style="margin-bottom:8px" aria-label="Category for the new item">${CATS.map(c=>`<option${c===(cat===ALLCAT?'Groceries':cat)?' selected':''}>${esc(c)}</option>`).join('')}</select>
+      <select id="pnc" style="margin-bottom:8px" aria-label="Category for the new item">${CATS.map(c=>`<option${c===(cat===ALLCAT||cat===SUGG?'Groceries':cat)?' selected':''}>${esc(c)}</option>`).join('')}</select>
       <span class="fl">Quantity in one pack (for example 20 ml or 500g)</span>
       <input id="pa" type="text" inputmode="decimal" placeholder="e.g. 20 ml" aria-label="Quantity in one pack" style="margin-bottom:8px">
       ${chips('pu',UNITS,'pcs')}
@@ -837,50 +877,33 @@ function pickItems(){
       <div class="acts"><button type="button" class="ghost" id="eCancel">Cancel</button><button type="button" class="pri" id="eSave">Save changes</button></div></div>
     <div class="pfoot"><div class="pf1"><button type="button" class="ghost" id="pNew">Add new item</button><button type="button" class="ghost warn" id="pClear">Clear all</button><button type="button" class="ghost" id="pClose">Close</button></div><button class="pri" id="pGo">Add to list</button></div>`;
   const rowHtml=(it,i)=>{
-    const k=key(it),q=qtyOf(it),b=bought.has(k);
+    const k=key(it),q=qtyOf(it),lst=listed.get(k);
     const sub=(wide?esc(it.category)+' · ':'')+esc(it.qty+' '+it.unit)+' each'+(it.price?' · Last ₹'+it.price:'')+(it.mrp?' · MRP ₹'+esc(it.mrp):'');
-    const bc=it.barcode?`<span class="meta" style="display:block">Barcode ${esc(it.barcode)}</span>`:'';
+    const extra=(it.barcode?`<span class="meta" style="display:block">Barcode ${esc(it.barcode)}</span>`:'')+(it.hint?`<span class="meta" style="display:block">${esc(it.hint)}</span>`:'');
     const head=`<span class="ic">${iconFor(it.name,it.category)}</span><div class="g"><b>${esc(it.name)}</b><span class="meta">`;
-    if(manage)return `<div class="pk off" data-i="${i}"><input type="checkbox" data-i="${i}"${sel.has(k)?' checked':''}${q>0?' disabled':''} aria-label="${esc(it.name)}">${head}${q>0?'On your list':sub}</span>${bc}</div><button type="button" class="sb" data-ed="${i}" aria-label="Edit ${esc(it.name)}"${q>0?' disabled':''}>${ICO.edit}</button></div>`;
-    return `<div class="pk ${q>0?'on':'off'}" data-i="${i}">${head}${b?'Bought':sub}</span>${bc}</div>`
-      +(b?`<span class="meta">✓ ${q}</span>`
-        :`<div class="stp"><button type="button" class="sb tr" data-st="trash" aria-label="Remove ${esc(it.name)}"${q>0?'':' style="visibility:hidden"'}>${ICO.trash}</button><button type="button" class="sb" data-st="minus" aria-label="Less">−</button><span class="sq">${q}</span><button type="button" class="sb" data-st="plus" aria-label="More">+</button></div>`)+'</div>';
+    if(manage)return `<div class="pk off${lst?' listed':''}" data-i="${i}"><input type="checkbox" data-i="${i}"${sel.has(k)?' checked':''}${lst?' disabled':''} aria-label="${esc(it.name)}">${head}${lst?'On your list':sub}</span>${extra}</div><button type="button" class="sb" data-ed="${i}" aria-label="Edit ${esc(it.name)}"${lst?' disabled':''}>${ICO.edit}</button></div>`;
+    if(lst)return `<div class="pk listed" data-i="${i}">${head}${lst.pending?'Bought, bill pending':'On your list'}: ${lst.packs} × ${esc(it.qty+' '+it.unit)}</span>${extra}</div></div>`;
+    return `<div class="pk ${q>0?'on':'off'}" data-i="${i}">${head}${sub}</span>${extra}</div>`
+      +`<div class="stp"><button type="button" class="sb tr" data-st="trash" aria-label="Remove ${esc(it.name)}"${q>0?'':' style="visibility:hidden"'}>${ICO.trash}</button><button type="button" class="sb" data-st="minus" aria-label="Less">−</button><span class="sq">${q}</span><button type="button" class="sb" data-st="plus" aria-label="More">+</button></div></div>`;
   };
   const head=()=>{const n=[...qty.values()].filter(v=>v>0).length;
     $('#pGo').textContent=n?`Add to list (${n})`:'Add to list';
     $('#manBar').style.display=manage?'flex':'none';$('#pMan').textContent=manage?'Finish editing':'Edit Items'};
   const draw=()=>{
     clearTimeout(sortTimer);
-    const q=$('#pq').value.trim().toLowerCase();wide=!!q||cat===ALLCAT;
-    cur=allItems().filter(x=>(!wide&&x.category===cat)||(wide&&(!q||x.name.toLowerCase().includes(q)||x.category.toLowerCase().includes(q))))
-      .sort((a,b)=>(qtyOf(b)>0)-(qtyOf(a)>0)||a.name.localeCompare(b.name)); // items on the list first
-    $('#pl').innerHTML=(q?'<p class="meta">Searching all categories</p>':'')+(cur.length?cur.map(rowHtml).join(''):'<p class="empty">Nothing found. Use Add new item to create it.</p>');
+    const q=$('#pq').value.trim().toLowerCase(),isSugg=cat===SUGG&&!q;wide=!!q||cat===ALLCAT||cat===SUGG;
+    cur=isSugg?sugg.slice():allItems().filter(x=>(!wide&&x.category===cat)||(wide&&(!q||x.name.toLowerCase().includes(q)||x.category.toLowerCase().includes(q))))
+      .sort((a,b)=>(qtyOf(b)>0)-(qtyOf(a)>0)||a.name.localeCompare(b.name)); // picked items first
+    $('#pl').innerHTML=(q?'<p class="meta">Searching all categories</p>':isSugg?'<p class="meta">Items you usually buy about now, worked out from your purchase history.</p>':'')
+      +(cur.length?cur.map(rowHtml).join(''):`<p class="empty">${isSugg?'No suggestions yet. They appear once you have bought an item at least twice.':'Nothing found. Use Add new item to create it.'}</p>`);
     head();
   };
   const paint=i=>{const row=$('#pl .pk[data-i="'+i+'"]');if(!row)return;const q=qtyOf(cur[i]);
     row.classList.toggle('on',q>0);row.classList.toggle('off',q<=0);
     row.querySelector('.sq').textContent=q;row.querySelector('.tr').style.visibility=q>0?'visible':'hidden'};
-  const doCommit=async keys=>{
-    const by=new Map();
-    S.shopping.filter(x=>x.status==='needed'||isPending(x)).forEach(x=>{const k=rkey(x);if(!by.has(k))by.set(k,x)});
-    const adds=[],updates=[],removes=[];
-    keys.forEach(k=>{const q=qty.get(k)||0,row=by.get(k),it=info.get(k);
-      if(q>0&&!row&&it)adds.push({item:it.name,category:it.category,qty:it.qty||1,unit:it.unit||'pcs',packs:q,estPrice:it.price||'',mrp:it.mrp||'',barcode:it.barcode||''});
-      else if(q>0&&row&&row.status==='needed'&&(Number(row.packs)||1)!==q)updates.push({id:row.id,packs:q});
-      else if(q===0&&row&&row.status==='needed')removes.push(row.id)});
-    if(!adds.length&&!updates.length&&!removes.length)return;
-    const r=await api('syncList',{adds,updates,removes});
-    r.added.forEach(x=>S.shopping.unshift(x));
-    r.updated.forEach(x=>{const i=S.shopping.findIndex(y=>y.id===x.id);if(i>=0)S.shopping[i]=x});
-    const gone=new Set(r.removed);S.shopping=S.shopping.filter(x=>!gone.has(x.id));
-    persist();render();
-  };
-  const flush=()=>{clearTimeout(timer);if(!touched.size)return;const keys=[...touched];touched.clear();
-    commitChain=commitChain.then(()=>doCommit(keys)).catch(e=>{keys.forEach(k=>touched.add(k));toast(e.message)})};
-  const schedule=()=>{clearTimeout(timer);timer=setTimeout(flush,700)};
   let editing=null;
   const startEdit=it=>{
-    if(qtyOf(it)>0){toast('Remove it from your list first');return}
+    if(listed.has(key(it))){toast('Items on your list cannot be edited here');return}
     editing=it;$('#en').value=it.name;$('#ec').value=it.category;$('#ea').value=it.qty;$('#ep').value=it.price||'';$('#em').value=it.mrp||'';$('#eb').value=it.barcode||'';$('#ei').value=iconFor(it.name,it.category);
     (f.querySelector('input[name=eu][value="'+it.unit+'"]')||f.querySelector('input[name=eu][value=pcs]')).checked=true;
     $('#editBox').style.display='block';$('#editBox').scrollIntoView({block:'nearest'})};
@@ -903,16 +926,16 @@ function pickItems(){
     const st=e.target.closest('[data-st]');
     if(st){const i=+st.closest('.pk').dataset.i,it=cur[i],k=key(it);let v=qtyOf(it);
       v=st.dataset.st==='plus'?Math.min(99,v+1):st.dataset.st==='minus'?Math.max(0,v-1):0;
-      qty.set(k,v);info.set(k,it);touched.add(k);paint(i);head();schedule();
+      qty.set(k,v);info.set(k,it);paint(i);head();
       clearTimeout(sortTimer);sortTimer=setTimeout(draw,900); // re-sort a moment later so the row does not jump under your finger
       return}
     if(manage){const row=e.target.closest('.pk');
-      if(row){const it=cur[+row.dataset.i],k=key(it);if(qtyOf(it)>0)return;sel.has(k)?sel.delete(k):sel.set(k,{name:it.name,category:it.category});draw()}}
+      if(row){const it=cur[+row.dataset.i],k=key(it);if(listed.has(k)||qtyOf(it)>0)return;sel.has(k)?sel.delete(k):sel.set(k,{name:it.name,category:it.category});draw()}}
   };
   f.oninput=e=>{if(e.target.id==='pq')draw()};
-  f.onchange=e=>{if(e.target.id==='pc'){cat=e.target.value;ls('hm_pickcat',cat);$('#pq').value='';if(cat!==ALLCAT)$('#pnc').value=cat;draw()}};
+  f.onchange=e=>{if(e.target.id==='pc'){cat=e.target.value;ls('hm_pickcat',cat);$('#pq').value='';if(cat!==ALLCAT&&cat!==SUGG)$('#pnc').value=cat;draw()}};
   $('#pMan').onclick=()=>{manage=!manage;sel.clear();draw()};
-  $('#pAll').onclick=()=>{const free=cur.filter(it=>qtyOf(it)===0),all=free.length&&free.every(it=>sel.has(key(it)));
+  $('#pAll').onclick=()=>{const free=cur.filter(it=>qtyOf(it)===0&&!listed.has(key(it))),all=free.length&&free.every(it=>sel.has(key(it)));
     free.forEach(it=>all?sel.delete(key(it)):sel.set(key(it),{name:it.name,category:it.category}));draw()};
   $('#pHide').onclick=()=>{
     if(!sel.size){toast('Tick the items to remove');return}
@@ -923,26 +946,32 @@ function pickItems(){
   $('#pNew').onclick=()=>{const box=$('#newBox'),open=box.style.display==='block';
     if(open)closeNew();else{box.style.display='block';$('#pn').focus();box.scrollIntoView({block:'nearest'})}};
   $('#pCancelNew').onclick=closeNew;
-  $('#pClose').onclick=()=>d.close(); // anything you picked is already saved
-  $('#pClear').onclick=()=>{
-    const keys=[...qty.entries()].filter(([k,v])=>v>0&&!bought.has(k)).map(([k])=>k);
-    if(!keys.length){toast('Nothing is selected');return}
-    if(!confirm(`Clear all ${keys.length} selected item${keys.length>1?'s':''}? They will be removed from your shopping list.`))return;
-    keys.forEach(k=>{qty.set(k,0);touched.add(k)});
-    schedule();draw();toast('Selections cleared')};
+  $('#pClose').onclick=()=>d.close(); // closing without Add to list throws this session's picks away
+  $('#pClear').onclick=()=>{ // clears this session's picks only; your shopping list is not touched
+    if(![...qty.values()].some(v=>v>0)){toast('Nothing is selected');return}
+    qty.clear();draw();toast('Selections cleared')};
   $('#pAdd').onclick=()=>{const n=$('#pn').value.trim();if(!n){toast('Enter the item name');return}
     const ps=parseSize($('#pa').value,f.querySelector('input[name=pu]:checked').value),c=$('#pnc').value;
     const it={name:n,category:c,qty:ps.qty,unit:ps.unit,price:$('#pp').value===''?'':Number($('#pp').value),mrp:$('#pm').value===''?'':Number($('#pm').value),barcode:$('#pb').value.trim()},k=key(it);
     S.catalog=(S.catalog||[]).concat([it]);if(S.hidden)S.hidden.delete(k.toLowerCase());
-    qty.set(k,Math.max(1,qty.get(k)||0));info.set(k,it);touched.add(k);schedule();
-    if(cat!==ALLCAT&&cat!==c){cat=c;$('#pc').value=c;ls('hm_pickcat',c)}
+    qty.set(k,Math.max(1,qty.get(k)||0));info.set(k,it);
+    if(cat!==ALLCAT&&cat!==SUGG&&cat!==c){cat=c;$('#pc').value=c;ls('hm_pickcat',c)}
     closeNew();$('#pq').value='';draw()};
-  f.onsubmit=e=>{e.preventDefault();d.close()};
+  f.onsubmit=e=>{e.preventDefault(); // only now do the picked items join the shopping list
+    const adds=[...qty.entries()].filter(([,v])=>v>0).map(([k,v])=>{const it=info.get(k);
+      return{item:it.name,category:it.category,qty:it.qty||1,unit:it.unit||'pcs',packs:v,estPrice:it.price||'',mrp:it.mrp||'',barcode:it.barcode||''}});
+    if(!adds.length){toast('Tap + on the items you want first');return}
+    d.close();
+    run(async()=>{const r=await api('syncList',{adds,updates:[],removes:[]});r.added.forEach(x=>S.shopping.unshift(x));persist();render();
+      toast(`${adds.length} item${adds.length>1?'s':''} added to your list`)})};
   $('#pn').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('#pAdd').click()}};
   $('#pq').onkeydown=e=>{if(e.key==='Enter')e.preventDefault()};
-  d.addEventListener('close',()=>{clearTimeout(sortTimer);flush()},{once:true}); // save any pending changes when the picker closes
+  d.addEventListener('close',()=>{clearTimeout(sortTimer)},{once:true});
   draw();d.showModal();
   run(async()=>{const r=await api('catalog');S.catalog=r.items;S.hidden=new Set(r.hidden);S.icons=S.icons||{};r.items.forEach(x=>{if(x.icon)S.icons[x.name.toLowerCase()]=x.icon});draw()});
+  run(async()=>{if(!S.purchases)S.purchases=await api('purchases');
+    const onList=new Set([...listed.keys()].map(k=>k.split('|')[1]));
+    sugg=buyAgain(S.purchases).filter(x=>!onList.has(x.name.toLowerCase()));draw()});
 }
 
 /* ---------- Shopping list: mark, quantity, priority ---------- */
@@ -960,9 +989,8 @@ function markChecked(){
 }
 function deleteChecked(){
   const ids=[...checked];if(!ids.length)return;
-  if(!confirm(`Delete ${ids.length} marked item${ids.length>1?'s':''} from the list?`))return;
   run(async()=>{await api('removeMany',{table:'Shopping',ids});const gone=new Set(ids);
-    S.shopping=S.shopping.filter(x=>!gone.has(x.id));checked.clear();saveChecked();persist();render();toast('Deleted')});
+    S.shopping=S.shopping.filter(x=>!gone.has(x.id));checked.clear();saveChecked();persist();render();toast('Removed from your list')});
 }
 // 🗑 − + on a list row: 0 removes the item from the list. Changes are sent a moment after the last tap.
 function listQty(id,op){
