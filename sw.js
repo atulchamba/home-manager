@@ -1,5 +1,5 @@
 // Caches the app shell so the app opens instantly and can be installed. API calls are never cached.
-const CACHE = 'home-manager-v28';
+const CACHE = 'home-manager-v30';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon.svg'];
 
 self.addEventListener('install', e => {
